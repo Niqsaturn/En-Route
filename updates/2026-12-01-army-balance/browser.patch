@@ -1,0 +1,288 @@
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -44,7 +44,8 @@
+ import {showMatchReport,campaignReport,closeMatchReport} from './postMatch.mjs';
+ import {Puzzles,selectBossPuzzle,type BossPuzzle} from './bossPuzzles';
+ import {bossClockContract} from './bossScaling';
+-import {encounterBudget,xpToNextLevel,captureXP,type FormationBudgetInput} from './balanceRules';
++import {encounterBudget,xpToNextLevel,captureXP,formationPower,type FormationBudgetInput} from './balanceRules';
++import {campaignRecruitLimit,canCampaignRecruit,canEvolve,reforgeRank,EVOLUTION_RANK,EVOLUTION_PASSIVE} from './campaignArmy';
+ import {bond,pawnMoves,pawnAttack,pawnFinished,pawnWaterLanding,
+   TOTAL_PAWN_CAP,NON_PAWN_CAP,BOND_MODIFIERS,occupiedFormationSlots,hasRecruitSlot,type ColourBond} from './formationRules';
+ import {courtCast,hasCourtDodge,courtSpecialCooldown,COURT_NAMES,COURT_SPELLS,type CourtFaction,type CourtCast} from './courtCombat';
+@@ -451,6 +452,7 @@
+  const budget=encounterBudget({
+   level:game.level,difficulty:game.difficulty==='medium'?'normal':game.difficulty,
+   primary:game.player.kind,additionalPieces:game.companions.length,
++  army:game.companions,heroRank:game.abilities['hero-'+game.player.kind]||0,
+   pawns:game.companions.filter(c=>c.kind==='p').length,
+   evolved:game.companions.filter(c=>!!c.evolved).length,
+   fusions:game.companions.filter(c=>!!c.fused).length+(game.playerBond?1:0),
+@@ -486,7 +488,8 @@
+ }
+ function hostileDelay():number{
+  if(!game)return 2;
+- return campaignEnemyDelay(game.difficulty,game.level);
++ const power=formationPower({level:game.level,difficulty:game.difficulty==='medium'?'normal':game.difficulty,primary:game.player.kind,army:game.companions,heroRank:game.abilities['hero-'+game.player.kind]||0});
++ return Math.max(.54,campaignEnemyDelay(game.difficulty,game.level)/(1+Math.max(0,power-1.65)*.055));
+ }
+ function currentEnemyCourt():CourtFaction{
+  return campaignCourt(game?.difficulty||config.difficulty,game?.level||1,game?.courtArrival||0,config.opponentCourt);
+@@ -1766,7 +1769,7 @@
+   if(!game)return;
+   for(const ally of game.companions){
+     const key=EVOLUTION_RECIPE[ally.kind];
+-    if(ally.level===8&&!ally.evolved&&(game.abilities[key]||0)>=3){
++    if(!ally.evolved&&canEvolve(ally.level,game.abilities[key]||0)){
+       ally.evolved=true;
+       animate('mimic',[{x:ally.x,y:ally.y}],'#ffe38f',1000);
+       game.message=SET_LABEL[ally.set]+' '+PIECE_LABEL[ally.kind]+' EVOLVED through '+PASSIVE_NAMES[key]+'!';
+@@ -1852,12 +1855,12 @@
+ }
+ function addCompanion(kind:Kind,set:SetId,colour:Colour):void {
+  if(!game)return;
+- if(!hasRecruitSlot(kind,game.player.kind,game.companions)){
++ if(!canCampaignRecruit(kind,game.player.kind,game.companions,game.level)){
+   if(kind==='p'){
+    const weakest=game.companions.filter(c=>c.kind==='p')
+      .sort((a,b)=>a.level-b.level||a.id-b.id)[0];
+    if(weakest){
+-    weakest.level=Math.min(8,weakest.level+1);
++    weakest.level=reforgeRank(weakest.level);
+     animate('mimic',[weakest],'#ffe2a9',750);
+     game.message='PAWN PHALANX FULL — '+PIECE_LABEL[kind]+
+       ' refined to '+weakest.level+'/8.';
+@@ -1870,7 +1873,7 @@
+      a.level-b.level||a.id-b.id);
+    const target=same.find(c=>c.level<8);
+    if(target){
+-    target.level=Math.min(8,target.level+1);
++    target.level=reforgeRank(target.level);
+     target.cooldown=Math.min(target.cooldown,.5);
+     animate('mimic',[target],colour==='white'?'#ffeac2':'#bca2fa',970);
+     game.message=PIECE_LABEL[kind]+' reforged to '+target.level+
+@@ -1909,81 +1912,57 @@
+ }
+ function upgradeOffersValue(p:{kind:Kind;set:SetId;colour:Colour}):boolean {
+  if(!game)return true;
+- if(hasRecruitSlot(p.kind,game.player.kind,game.companions))return true;
++ if(canCampaignRecruit(p.kind,game.player.kind,game.companions,game.level))return true;
+  if(p.kind==='p')return game.companions.some(c=>c.kind==='p'&&c.level<8);
+  if(game.companions.some(c=>c.kind===p.kind&&c.level<8))return true;
+  return game.player.kind===p.kind&&(game.abilities['hero-'+p.kind]||0)<8;
+ }
+ function makeChoices():Upgrade[] {
+-  const pieces:Array<{kind:Kind;set:SetId;colour:Colour}>=[];
+-  for(const kind of CLASSES)for(const set of SETS)for(const colour of ['white','black'] as Colour[]){
+-    pieces.push({kind,set,colour});
+-  }
+-  // Rank-ups are weighted more heavily to make evolutions attainable within
+-  // 100 campaign levels, unlike an ever-growing collection of rank-one pieces.
+-  const weighted=[...pieces];
+-  if(game)for(const ally of game.companions)if(ally.level<8){
+-    const match={kind:ally.kind,set:ally.set,colour:ally.colour};
+-    for(let i=0;i<5;i++)weighted.push(match);
+-  }
+-  const shuffle=<T>(input:T[]):T[]=>{
+-    const copy=[...input];
+-    for(let i=copy.length-1;i>0;i--){
+-      const j=Math.floor(rand()*(i+1));
+-      [copy[i],copy[j]]=[copy[j],copy[i]];
+-    }
+-    return copy;
+-  };
+-  const selected:Array<{kind:Kind;set:SetId;colour:Colour}>=[];
+-  for(const candidate of shuffle(weighted)){
+-    if(!upgradeOffersValue(candidate))continue;
+-    if(!selected.some(p=>p.kind===candidate.kind&&p.set===candidate.set&&p.colour===candidate.colour)){
+-      selected.push(candidate);
+-      if(selected.length===2)break;
+-    }
+-  }
+-  const first=selected.map((p)=>{
+-    const used=game?formationCount(p.kind):0;
+-    const full=p.kind==='p'&&used>=TOTAL_PAWN_CAP;
+-    const peer=game?.player.kind===p.kind?game.player:
+-      game?.companions.find(c=>c.kind===p.kind);
+-    const duo=used===1&&p.kind!=='p'&&peer?
+-      bond(peer.colour,p.colour):undefined;
+-    return {
+-      key:p.kind+'-'+p.set+'-'+p.colour,kind:p.kind,set:p.set,colour:p.colour,
+-      name:(p.colour==='white'?'White ':'Black ')+SET_LABEL[p.set]+' '+PIECE_LABEL[p.kind],
+-      desc:full?'Reinforce a Pawn: nine physical slots occupied.':
+-        p.kind==='p'?'Command another Pawn (up to nine total).':
+-        used===0?'Deploy the first '+PIECE_LABEL[p.kind]+'.':
+-        used===1?'Deploy the SECOND '+PIECE_LABEL[p.kind]+
+-          ' / '+BOND_NAMES[duo!]+' partnership.':
+-          'Both '+PIECE_LABEL[p.kind]+' slots occupied; reforge without adding a third.',
+-      glyph:icon(p.kind,p.colour)
+-    };
+-  });
+-  const passiveKeys=shuffle(Object.keys(PASSIVE_NAMES).filter(k=>(game?.abilities[k]||0)<5));
+-  const passiveKey=passiveKeys[0];
+-  const eligible=game?.level&&game.level>=6?fusionCandidates():[];
+-  // Rotate offers by campaign level: multiple legal pairs all get access.
+-  const fusionKind=eligible.length&&game?
+-    eligible[(game.level+game.seed)%eligible.length]:undefined;
+-  const last=fusionKind?{
+-    key:'converge-'+fusionKind,
+-    name:'ROYAL CONVERGENCE / '+PIECE_LABEL[fusionKind],
+-    desc:'Fuse two '+PIECE_LABEL[fusionKind]+
+-      ' pieces into one powered survivor and reopen a slot.',
+-    glyph:icon(fusionKind,'white')
+-  }:passiveKey?{
+-    key:passiveKey,
+-    name:PASSIVE_NAMES[passiveKey],
+-    desc:'Passive rank '+((game?.abilities[passiveKey]||0)+1)+
+-      '/5. Unlock an evolution with a matching rank-8 chess piece at rank 3.',
+-    glyph:passiveKey==='tempo'?'◷':passiveKey==='ward'?'♔':
+-      passiveKey==='harvest'?'✦':passiveKey==='fusion'?'♛':
+-      passiveKey==='chain'?'♙':'↗'
+-  }:{key:'reserve',name:'Royal Reserve',
+-    desc:'All passive powers maxed. Gain one reserve armor and extra score.',glyph:'♔'};
+-  return [...first,last];
++ const pieces:Array<{kind:Kind;set:SetId;colour:Colour}>=[];
++ for(const kind of CLASSES)for(const set of SETS)for(const colour of ['white','black'] as Colour[])pieces.push({kind,set,colour});
++ const shuffle=<T>(input:T[]):T[]=>{
++  const copy=[...input];
++  for(let i=copy.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[copy[i],copy[j]]=[copy[j],copy[i]];}
++  return copy;
++ };
++ const first:Upgrade[]=[];
++ const forge=game?.companions.filter(c=>c.level<8).sort((a,b)=>Number(!!a.evolved)-Number(!!b.evolved)||b.level-a.level||a.id-b.id)[0];
++ if(forge)first.push({key:'reforge-'+forge.id,name:'REFORGE / '+PIECE_LABEL[forge.kind],
++  desc:'Rank '+forge.level+' to '+reforgeRank(forge.level)+'/8 without adding another piece.',glyph:icon(forge.kind,forge.colour)});
++ // Ensure unlocked, missing classes are offered; otherwise recruit within the staged limits.
++ const recruits=shuffle(pieces.filter(p=>!game||canCampaignRecruit(p.kind,game.player.kind,game.companions,game.level)));
++ recruits.sort((a,b)=>Number(formationCount(a.kind)>0)-Number(formationCount(b.kind)>0));
++ const selectedKinds=new Set<Kind>();
++ for(const p of recruits){
++  if(first.length>=2)break;
++  if(selectedKinds.has(p.kind))continue;
++  selectedKinds.add(p.kind);
++  const used=formationCount(p.kind),limit=game?campaignRecruitLimit(p.kind,game.level,game.player.kind):1;
++  const peer=game?.player.kind===p.kind?game.player:game?.companions.find(c=>c.kind===p.kind);
++  const duo=used===1&&p.kind!=='p'&&peer?bond(peer.colour,p.colour):undefined;
++  first.push({key:p.kind+'-'+p.set+'-'+p.colour,kind:p.kind,set:p.set,colour:p.colour,
++   name:(p.colour==='white'?'White ':'Black ')+SET_LABEL[p.set]+' '+PIECE_LABEL[p.kind],
++   desc:'Deploy '+PIECE_LABEL[p.kind]+' ('+(used+1)+'/'+limit+' available this level)'+(duo?' / '+BOND_NAMES[duo]:'')+(p.kind==='p'?' / command manually.':'.'),
++   glyph:icon(p.kind,p.colour)});
++ }
++ const passiveKeys=shuffle(Object.keys(PASSIVE_NAMES).filter(k=>(game?.abilities[k]||0)<5));
++ if(forge&&game&&(game.abilities[EVOLUTION_RECIPE[forge.kind]]||0)<EVOLUTION_PASSIVE){
++  const i=passiveKeys.indexOf(EVOLUTION_RECIPE[forge.kind]);if(i>=0)passiveKeys.unshift(...passiveKeys.splice(i,1));
++ }
++ const eligible=game&&game.level>=6?fusionCandidates().filter(k=>k===game!.player.kind?!game!.playerBond:!game!.companions.some(c=>c.kind===k&&c.fused)):[];
++ const fusionKind=eligible.length&&game?eligible[(game.level+game.seed)%eligible.length]:undefined;
++ if(fusionKind)first.push({key:'converge-'+fusionKind,name:'ROYAL CONVERGENCE / '+PIECE_LABEL[fusionKind],
++  desc:'Fuse two '+PIECE_LABEL[fusionKind]+' pieces into one stronger survivor; reopen a slot.',glyph:icon(fusionKind,'white')});
++ while(first.length<3&&passiveKeys.length){
++  const k=passiveKeys.shift()!;
++  first.push({key:k,name:PASSIVE_NAMES[k],desc:'Passive rank '+((game?.abilities[k]||0)+1)+'/5. Evolution requires piece rank '+EVOLUTION_RANK+' and matching passive rank '+EVOLUTION_PASSIVE+'.',glyph:k==='ward'?'♔':icon('p','white')});
++ }
++ if(first.length<3&&game){
++  const others=game.companions.filter(c=>c.level<8&&c.id!==forge?.id).sort((a,b)=>b.level-a.level||a.id-b.id);
++  for(const p of others){if(first.length>=3)break;first.push({key:'reforge-'+p.id,name:'REFORGE / '+PIECE_LABEL[p.kind],desc:'Rank '+p.level+' to '+reforgeRank(p.level)+'/8 without a new piece.',glyph:icon(p.kind,p.colour)});}
++ }
++ if(first.length<3)first.push({key:'reserve',name:'Royal Reserve',desc:'Gain one reserve armor and extra score.',glyph:icon('p','white')});
++ return first;
+ }
+ function releaseLevelAd(g:GameState):void {
+  if(!g.levelAdHold)return;
+@@ -2023,7 +2002,11 @@
+   const pick=game.upgradeChoices.find((o)=>o.key===key);
+   if(!pick)return;
+   chessSound('equip');
+-  if(key.startsWith('converge-')){
++  if(key.startsWith('reforge-')){
++    const target=game.companions.find(c=>c.id===Number(key.slice(8)));if(!target||target.level>=8)return;
++    target.level=reforgeRank(target.level);if(target.kind!=='p')target.cooldown=Math.min(target.cooldown,.5);
++    animate('mimic',[target],'#ffe2a9',750);game.message=PIECE_LABEL[target.kind]+' reforged to '+target.level+'/8.';
++  }else if(key.startsWith('converge-')){
+     const kind=key.slice('converge-'.length) as Kind;
+     if(!convergePieces(kind))return;
+   }else if(pick.kind&&pick.set&&pick.colour)addCompanion(pick.kind,pick.set,pick.colour);
+--- a/src/balanceRules.ts
++++ b/src/balanceRules.ts
+@@ -5,6 +5,7 @@
+  level:number;difficulty:Difficulty;primary:PrimaryPiece;
+  additionalPieces?:number;pawns?:number;evolved?:number;fusions?:number;
+  pairedClasses?:number;blockedSquares?:number;
++ army?:ReadonlyArray<{kind:PrimaryPiece;level?:number;evolved?:boolean;fused?:boolean}>;heroRank?:number;
+ };
+ export type EncounterBudget={
+  level:number;threatPoints:number;spawnIntervalSec:number;enemyCap:number;
+@@ -27,6 +28,12 @@
+    clamp(Math.floor(Math.max(0,harvestRank)),0,2);
+ }
+ export function formationPower(input:FormationBudgetInput):number {
++ if(input.army){
++  const weight:Record<PrimaryPiece,number>={p:1,n:3,b:3,r:5,q:9};
++  const pieces=input.army.slice(0,16);
++  const deployed=pieces.reduce((sum,p)=>sum+(.16+.12*weight[p.kind])*(1+.055*clamp((p.level??1)-1,0,7))+(p.evolved?.3:0)+(p.fused?.28:0),0);
++  return Math.round(100*(values[input.primary]+deployed+.12*clamp(input.heroRank??0,0,8)))/100;
++ }
+  const count=clamp(Math.floor(input.additionalPieces??0),0,16);
+  const pawns=clamp(Math.floor(input.pawns??0),0,9);
+  const evolve=clamp(Math.floor(input.evolved??0),0,count+1);
+@@ -44,20 +51,20 @@
+  const mode=input.difficulty==='easy'?.84:input.difficulty==='hard'?1.18:1;
+  const pressure=(3.9+.052*n+.00078*n*n)*mode;
+  const extra=Math.max(0,power-1.2);
+- const interval=clamp(3.52-.025*n-.000038*n*n-extra*.035+
++ const interval=clamp(3.52-.025*n-.000038*n*n-extra*.105+
+   (input.difficulty==='easy'?.55:input.difficulty==='hard'?-.28:0),.68,4.1);
+  const terrain=clamp(Math.floor(input.blockedSquares??0),0,48);
+- const occupied=2+clamp(Math.floor(input.additionalPieces??0),0,16);
++ const occupied=2+clamp(Math.floor(input.army?.length??input.additionalPieces??0),0,16);
+  const open=10;
+  const safeCap=Math.max(0,64-terrain-occupied-open);
+- const cap=clamp(Math.floor(6+n/8+extra*1.8+
++ const cap=clamp(Math.floor(6+n/8+extra*1.35+
+   (input.difficulty==='hard'?2:input.difficulty==='easy'?-2:0)),4,31);
+  const enemyCap=Math.min(cap,safeCap);
+  return {
+   level:n,threatPoints:Math.round((pressure+extra*.65)*100)/100,
+   spawnIntervalSec:Math.round(interval*100)/100,enemyCap,
+-  specialCasterCap:Math.min(enemyCap,clamp(1+Math.floor(n/24),1,4)),
+-  swarmEnemyCap:Math.min(enemyCap,clamp(3+Math.floor(n/16),3,9)),
++  specialCasterCap:Math.min(enemyCap,clamp(1+Math.floor(n/24)+Math.floor(extra/4),1,5)),
++  swarmEnemyCap:Math.min(enemyCap,clamp(3+Math.floor(n/16)+Math.floor(extra/5),3,10)),
+   minOpenSquares:open,xpToNext:xpToNextLevel(n),
+   xpPerCapture:captureXP(input.primary),
+   upgradeMinSec:clamp(28+Math.floor(n/8),28,40)
+--- a/src/formationRules.ts
++++ b/src/formationRules.ts
+@@ -69,8 +69,11 @@
+    out.push({x:pawn.x,y:ny2});
+  }
+  if(water){
+-  const landing=pawnWaterLanding(pawn,0,dir,water,walkable,occupied);
+-  if(landing)out.push(landing);
++  // Vaults are terrain traversal, not extra ordinary pawn moves or captures.
++  for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){
++   const landing=pawnWaterLanding(pawn,dx,dy,water,walkable,occupied);
++   if(landing&&!out.some(p=>p.x===landing.x&&p.y===landing.y))out.push(landing);
++  }
+  }
+  for(const dx of [-1,1]){
+   const x=pawn.x+dx;
+--- /dev/null
++++ b/src/campaignArmy.ts
+@@ -0,0 +1,16 @@
++import {campaignLevel} from './balanceRules';
++import {TOTAL_PAWN_CAP,NON_PAWN_CAP,occupiedFormationSlots,type FormationKind} from './formationRules';
++export const EVOLUTION_RANK=5,EVOLUTION_PASSIVE=2,REFORGE_GAIN=2;
++/** New deployments unlock gradually; previously saved armies are never deleted. */
++export function campaignRecruitLimit(kind:FormationKind,level:number,hero:FormationKind):number{
++ const n=campaignLevel(level);
++ if(kind==='p')return Math.min(TOTAL_PAWN_CAP,1+Math.floor(n/10));
++ const first:Record<Exclude<FormationKind,'p'>,number>={n:1,b:1,r:10,q:20};
++ const pair:Record<Exclude<FormationKind,'p'>,number>={n:24,b:36,r:52,q:72};
++ return Math.min(NON_PAWN_CAP,Math.max(kind===hero?1:0,n>=pair[kind]?2:n>=first[kind]?1:0));
++}
++export function canCampaignRecruit(kind:FormationKind,hero:FormationKind,allies:readonly {kind:FormationKind}[],level:number):boolean{
++ return occupiedFormationSlots(kind,hero,allies)<campaignRecruitLimit(kind,level,hero);
++}
++export function canEvolve(rank:number,passive:number):boolean{return rank>=EVOLUTION_RANK&&passive>=EVOLUTION_PASSIVE;}
++export function reforgeRank(rank:number):number{return Math.min(8,Math.max(1,rank)+REFORGE_GAIN);}

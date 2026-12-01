@@ -1,0 +1,54 @@
+{
+  "desktop": {
+    "files": [
+      {
+        "path": "src/main.ts",
+        "beforeSHA256": "cef8c9207b3d8e0ad0cfa9fbfdfc59532c34c8339d4b153b163865ead7b6d822",
+        "afterSHA256": "db676b032e3e85327224a965533cf575ff74618548f9304871fae157fa22dee6"
+      },
+      {
+        "path": "src/balanceRules.ts",
+        "beforeSHA256": "efd2e1b3fa69db968c0d21ea21bcc804fe7bbd1156b73a1e9ec32f18e1d39553",
+        "afterSHA256": "3141731cb0cd4c4998159a1570285d1c5cb1fb6e011ace0dc11580fead10ec4c"
+      },
+      {
+        "path": "src/formationRules.ts",
+        "beforeSHA256": "979f9aeaf8d5468d5972cece2540f4e06322a8d0ba42de8096682299733f8807",
+        "afterSHA256": "f76ef58b9d0cdb4c0300ac47f39e13b56ab748b140f31ed81579d1634c23cc3a"
+      },
+      {
+        "path": "src/campaignArmy.ts",
+        "beforeSHA256": null,
+        "afterSHA256": "75228902c53db233767421a82fb92b8484d353aa30fe888a19e1b3c14ce6aa1e"
+      }
+    ],
+    "patchBytes": 16248,
+    "patchSHA256": "64ae30e381b2491bbd346c92297b4bb69717f4dfbfe5871be0507aad7f6e968b"
+  },
+  "browser": {
+    "files": [
+      {
+        "path": "src/main.ts",
+        "beforeSHA256": "aa049660ef3e99516604a847191c6f79a44e18cf431e39458ef35f290fff9395",
+        "afterSHA256": "56f1ea95241399e14490a86a1f8ab2192f31af93f91b34a0d014f31d3c7103e7"
+      },
+      {
+        "path": "src/balanceRules.ts",
+        "beforeSHA256": "efd2e1b3fa69db968c0d21ea21bcc804fe7bbd1156b73a1e9ec32f18e1d39553",
+        "afterSHA256": "3141731cb0cd4c4998159a1570285d1c5cb1fb6e011ace0dc11580fead10ec4c"
+      },
+      {
+        "path": "src/formationRules.ts",
+        "beforeSHA256": "979f9aeaf8d5468d5972cece2540f4e06322a8d0ba42de8096682299733f8807",
+        "afterSHA256": "f76ef58b9d0cdb4c0300ac47f39e13b56ab748b140f31ed81579d1634c23cc3a"
+      },
+      {
+        "path": "src/campaignArmy.ts",
+        "beforeSHA256": null,
+        "afterSHA256": "75228902c53db233767421a82fb92b8484d353aa30fe888a19e1b3c14ce6aa1e"
+      }
+    ],
+    "patchBytes": 16248,
+    "patchSHA256": "d789468e38d49a13361dfd67996e4c9f225dcd4eec402fb97d159108b1c874ef"
+  }
+}

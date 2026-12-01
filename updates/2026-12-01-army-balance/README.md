@@ -1,0 +1,7 @@
+# Blitzkrieg army progression — 2026-12-01
+
+Source-only update for the existing desktop and browser game source trees. This repository is a project/release landing repository, not the full game checkout. Each patch is relative to that edition's Game directory. The manifest lists SHA-256 hashes of normalized UTF-8 LF source before and after the patch; verify the matching baseline and run `git apply --check` before applying the appropriate patch. Do not apply both patches to one tree.
+
+Changes: army-weighted encounter pressure and enemy recovery, staged Pawn and non-Pawn recruitment (full roster first available at level 80), explicit +2-rank reforges, evolution at piece rank 5 and matching passive rank 2, and orthogonal Pawn water vaults to the nearest unoccupied dry square. Existing saves and chess capture restrictions are retained.
+
+Verification: both source editions passed 500 hero/level cases, 100 occupancy checks and eight color/direction water-vault cases each; 19 desktop campaign regression tests passed, including 4,500 terrain/difficulty/level cases. The controlled reforge runtime test passed. Five browser entry builds and the desktop renderer build passed. Human full-run balance and live publisher delivery are not verified. No binary, signing key, account database or deployment credentials are included. This commit does not deploy Cloudflare Pages or publish a signed Windows update.
